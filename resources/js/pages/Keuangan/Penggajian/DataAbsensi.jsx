@@ -48,6 +48,22 @@ const bacaDraf = (key) => {
     }
 };
 
+// Ambil bagian tanggal (Y-m-d) dari nilai `date` kiriman server.
+//
+// Model Absensi sekarang mengirim "2026-11-02" apa adanya. Fungsi ini
+// jaring pengaman bila suatu saat kembali terkirim sebagai waktu UTC
+// lengkap ("2026-11-01T17:00:00.000000Z"): memotong 10 karakter pertama
+// dari string seperti itu menghasilkan tanggal yang MUNDUR satu hari
+// untuk zona waktu WIB — itulah penyebab absensi tampil bergeser.
+const tanggalDari = (nilai) => {
+    const str = String(nilai ?? '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    const d = new Date(str);
+    if (Number.isNaN(d.getTime())) return str.slice(0, 10);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
 const tulisDraf = (key, draf) => {
     try {
         if (Object.keys(draf).length) window.localStorage.setItem(key, JSON.stringify(draf));
@@ -143,7 +159,7 @@ export default function DataAbsensi({ pegawai, daysInMonth, filters }) {
     const statusServer = useMemo(() => {
         const peta = {};
         (pegawai?.data || []).forEach((p) => {
-            p.absensi.forEach((x) => { peta[kunci(p.id, String(x.date).slice(0, 10))] = x.status; });
+            p.absensi.forEach((x) => { peta[kunci(p.id, tanggalDari(x.date))] = x.status; });
         });
         return peta;
     }, [pegawai]);
