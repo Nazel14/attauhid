@@ -197,6 +197,19 @@ function BarisSalin({ label, nilai }) {
         </div>
     );
 }
+const kelasPilihan = (dasar, terisi) =>
+    `${terisi ? dasar : dasar.replace('text-stone-900', 'text-stone-400').replace('dark:text-stone-100', 'dark:text-stone-500')} cursor-pointer appearance-none pr-10 [&>option]:bg-white [&>option]:text-stone-800 dark:[&>option]:bg-coal-700 dark:[&>option]:text-stone-100`;
+
+function Pilihan({ id, value, onChange, className, children }) {
+    return (
+        <div className="relative">
+            <select id={id} value={value} onChange={onChange} className={kelasPilihan(className, value !== '' && value != null)}>
+                {children}
+            </select>
+            <Icon path={P.chevron} className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400 dark:text-stone-500" />
+        </div>
+    );
+}
 
 /* Isi panel pembayaran. Dipisah dari pembungkusnya supaya bisa dipakai
    di dalam modal tanpa ikut membawa Card. */
@@ -520,12 +533,12 @@ function ModalKonfirmasi({ data, onClose, onTerkirim, rekening, tagihan, isRq })
                 {!isRq && (
                     <div>
                         <label className={label} htmlFor="k-tagihan">Tagihan yang dibayar</label>
-                        <select id="k-tagihan" value={form.invoice_id} onChange={(e) => pilihTagihan(e.target.value)} className={field}>
+                        <Pilihan id="k-tagihan" value={form.invoice_id} onChange={(e) => pilihTagihan(e.target.value)} className={field}>
                             <option value="">Pilih tagihan...</option>
                             {bisaDibayar.map((t) => (
                                 <option key={t.id} value={t.id}>{t.judul} — sisa {rp(t.sisa)}</option>
                             ))}
-                        </select>
+                        </Pilihan>
                         <Salah k="invoice_id" />
                         {tagihanDipilih?.menunggu > 0 && (
                             <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
@@ -556,12 +569,12 @@ function ModalKonfirmasi({ data, onClose, onTerkirim, rekening, tagihan, isRq })
 
                 <div>
                     <label className={label} htmlFor="k-rekening">Ditransfer ke</label>
-                    <select id="k-rekening" value={form.account_id} onChange={(e) => setData('account_id', e.target.value)} className={field}>
+                    <Pilihan id="k-rekening" value={form.account_id} onChange={(e) => setData('account_id', e.target.value)} className={field}>
                         <option value="">Pilih rekening tujuan...</option>
                         {transfer.map((r) => (
                             <option key={r.id} value={r.id}>{r.nama}{r.nomor ? ` · ${r.nomor}` : ''}</option>
                         ))}
-                    </select>
+                    </Pilihan>
                     <Salah k="account_id" />
                 </div>
 
@@ -1115,12 +1128,15 @@ function RiwayatPanel({ rows, className = '', judul = 'Riwayat Transaksi', sub =
                     </div>
                 </div>
                 {tahunList.length > 1 ? (
-                    <select value={tahun} onChange={(e) => { setTahun(e.target.value); pg.setPage(1); }}
-                        aria-label="Filter tahun"
-                        className="shrink-0 rounded-lg border-0 bg-cream-100 dark:bg-coal-600/40 py-1.5 pl-2.5 pr-7 text-[11px] font-semibold text-stone-600 dark:text-stone-300 ring-1 ring-cream-300 dark:ring-coal-600 focus:ring-2 focus:ring-claude-500 dark:[color-scheme:dark]">
-                        <option value="">Semua tahun</option>
-                        {tahunList.map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
+                    <div className="relative shrink-0">
+                        <select value={tahun} onChange={(e) => { setTahun(e.target.value); pg.setPage(1); }}
+                            aria-label="Filter tahun"
+                            className="cursor-pointer appearance-none rounded-lg border-0 bg-cream-100 dark:bg-coal-600/40 py-1.5 pl-2.5 pr-7 text-[11px] font-semibold text-stone-600 dark:text-stone-300 ring-1 ring-cream-300 dark:ring-coal-600 focus:ring-2 focus:ring-claude-500 [&>option]:bg-white [&>option]:text-stone-800 dark:[&>option]:bg-coal-700 dark:[&>option]:text-stone-100">
+                            <option value="">Semua tahun</option>
+                            {tahunList.map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                        <Icon path={P.chevron} className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-stone-400" />
+                    </div>
                 ) : (
                     <span className="shrink-0 text-[10px] px-2.5 py-1 rounded-full font-semibold tabular-nums bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 ring-1 ring-emerald-100 dark:ring-emerald-500/20">{rows.length} {satuan}</span>
                 )}

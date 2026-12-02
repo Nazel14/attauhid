@@ -252,7 +252,7 @@ export default function DataAbsensi({ pegawai, daysInMonth, filters }) {
         const sabtu = hari === 6;
         const nasional = libur[tgl] !== undefined;
 
-        return { tgl, hari, minggu, sabtu, nasional, merah: minggu || nasional, redup: sabtu && !nasional };
+        return { tgl, hari, minggu, sabtu, nasional, merah: minggu || sabtu || nasional, redup: false };
     };
 
     const judulHari = ({ tgl, nasional, minggu, sabtu }) =>
