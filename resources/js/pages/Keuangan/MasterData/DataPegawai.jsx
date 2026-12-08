@@ -185,6 +185,28 @@ export default function DataPegawai({ pegawai, listJabatan, listTunjangan, listP
         });
     };
 
+    // Komponen bertanda "otomatis" di Komponen Gaji berlaku untuk semua
+    // pegawai tanpa dipasang di sini. Yang sudah dipasang manual tidak
+    // ditampilkan lagi — versi manual (dengan override-nya) yang dipakai.
+    const otomatisBelumDipasang = (list, rows) =>
+        (list || []).filter((k) => k.otomatis && !rows.some((r) => String(r.id) === String(k.id)));
+
+    const satuan = (k) => (k.jenis === 'Kehadiran' ? '/ hari' : '/ bulan');
+
+    const InfoOtomatis = ({ items, labelKey, warna }) => items.length > 0 ? (
+        <div className="rounded-xl bg-claude-500/5 p-3 ring-1 ring-claude-500/20">
+            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-claude-700 dark:text-claude-300">Berlaku otomatis</p>
+            <ul className="space-y-1">
+                {items.map((k) => (
+                    <li key={k.id} className="flex items-baseline justify-between gap-3 text-xs">
+                        <span className="min-w-0 break-words text-stone-700 dark:text-stone-200">{k[labelKey]}</span>
+                        <span className={`shrink-0 font-medium ${warna}`}>{formatCurrency(k.nominal_default)} <span className="font-normal text-stone-400">{satuan(k)}</span></span>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    ) : null;
+
     // Versi asli: hasPermission('...edit' || hasPermission('...hapus')) — kurung salah tempat.
     const adaAksi = can('master.pegawai.kelola_gaji') || can('master.pegawai.edit') || can('master.pegawai.hapus');
 
@@ -234,13 +256,16 @@ export default function DataPegawai({ pegawai, listJabatan, listTunjangan, listP
                     <div className="min-w-0 flex-1">
                         <SearchableSelect
                             placeholder={`-- Pilih ${type === 'allowances' ? 'Tunjangan' : 'Potongan'} --`}
-                            options={list?.map((x) => ({ id: x.id, label: `${x[labelKey]} · ${formatCurrency(x.nominal_default)}` })) || []}
+                            options={list?.map((x) => ({ id: x.id, label: `${x[labelKey]} · ${formatCurrency(x.nominal_default)} ${satuan(x)}` })) || []}
                             value={row.id}
                             onChange={(val) => handleRowChange(type, idx, 'id', val)}
                         />
                         <InputError message={salaryForm.errors[`${type}.${idx}.id`]} className="mt-1" />
                         {terpilih && (
-                            <p className={`mt-1 pl-1 text-[10px] font-medium ${warna}`}>Default: {formatCurrency(terpilih.nominal_default)}</p>
+                            <p className={`mt-1 pl-1 text-[10px] font-medium ${warna}`}>
+                                Default: {formatCurrency(terpilih.nominal_default)} {satuan(terpilih)}
+                                {terpilih.otomatis && <span className="text-stone-400"> · juga berlaku otomatis, nilai di baris ini yang dipakai</span>}
+                            </p>
                         )}
                     </div>
 
@@ -474,7 +499,9 @@ export default function DataPegawai({ pegawai, listJabatan, listTunjangan, listP
                                     <KomponenRow key={idx} type="allowances" row={row} idx={idx} list={listTunjangan}
                                         warna="text-emerald-600 dark:text-emerald-400" labelKey="nama_tunjangan" />
                                 ))}
-                                {salaryForm.data.allowances.length === 0 && (
+                                <InfoOtomatis items={otomatisBelumDipasang(listTunjangan, salaryForm.data.allowances)}
+                                    labelKey="nama_tunjangan" warna="text-emerald-600 dark:text-emerald-400" />
+                                {salaryForm.data.allowances.length === 0 && otomatisBelumDipasang(listTunjangan, []).length === 0 && (
                                     <p className="rounded-xl border-2 border-dashed border-cream-300 py-4 text-center text-xs text-stone-400 dark:border-coal-600">Belum ada tunjangan.</p>
                                 )}
                             </div>
@@ -490,7 +517,9 @@ export default function DataPegawai({ pegawai, listJabatan, listTunjangan, listP
                                     <KomponenRow key={idx} type="deductions" row={row} idx={idx} list={listPotongan}
                                         warna="text-red-600 dark:text-red-400" labelKey="nama_potongan" />
                                 ))}
-                                {salaryForm.data.deductions.length === 0 && (
+                                <InfoOtomatis items={otomatisBelumDipasang(listPotongan, salaryForm.data.deductions)}
+                                    labelKey="nama_potongan" warna="text-red-600 dark:text-red-400" />
+                                {salaryForm.data.deductions.length === 0 && otomatisBelumDipasang(listPotongan, []).length === 0 && (
                                     <p className="rounded-xl border-2 border-dashed border-cream-300 py-4 text-center text-xs text-stone-400 dark:border-coal-600">Belum ada potongan.</p>
                                 )}
                             </div>

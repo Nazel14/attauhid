@@ -35,6 +35,23 @@ const AKSI_LANJUT = {
     dibayar:   { label: 'Bayarkan Gaji',      perm: ['penggajian.approve_tutup_batch', 'penggajian.approve_dibayar'], catatan: 'Saldo rekening berkurang dan tercatat di buku kas.' },
 };
 
+// Snapshot komponen per kehadiran berbentuk "Nama (4 hari × Rp 16.667)".
+// Dipisah supaya nama tetap utama dan rumusnya tampil kecil di bawahnya.
+const pecahKomponen = (nama = '') => {
+    const m = nama.match(/^(.*?)\s*\((\d+ hari × .+)\)$/);
+    return m ? { nama: m[1], rumus: m[2] } : { nama, rumus: null };
+};
+
+const NamaKomponen = ({ teks }) => {
+    const { nama, rumus } = pecahKomponen(teks);
+    return (
+        <span className="min-w-0 break-words">
+            {nama}
+            {rumus && <span className="block text-[10px] font-normal opacity-70">{rumus}</span>}
+        </span>
+    );
+};
+
 const TAHUN = Array.from({ length: 5 }, (_, i) => (new Date().getFullYear() - 1 + i).toString());
 
 const waktu = (t) => {
@@ -537,6 +554,15 @@ export default function DataPenggajian({ headers, details, selectedHeaderId, fil
                             </svg>
                         </div>
                         <div className="flex flex-col gap-2 sm:flex-row">
+                            {draft && details?.total > 0 && can('penggajian.generate_batch') && (
+                                <SecondaryButton className="justify-center gap-1.5"
+                                    onClick={() => { setPesanError(''); setDialog({ jenis: 'hitung-ulang', periode: namaPeriode(header) }); }}>
+                                    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                    </svg>
+                                    Hitung Ulang
+                                </SecondaryButton>
+                            )}
                             {draft && availableEmployees?.length > 0 && can('penggajian.buat_rincian') && (
                                 <SecondaryButton className="justify-center"
                                     onClick={() => { formTambah.reset(); formTambah.clearErrors(); formTambah.setData('payroll_header_id', selectedHeaderId); setIsTambah(true); }}>
@@ -571,7 +597,7 @@ export default function DataPenggajian({ headers, details, selectedHeaderId, fil
                                     <ul className="mt-2 space-y-1 text-xs text-emerald-600 dark:text-emerald-400">
                                         {d.allowances.map((a) => (
                                             <li key={a.id} className="flex justify-between gap-3">
-                                                <span className="min-w-0 truncate">{a.nama_tunjangan_snapshot}</span>
+                                                <NamaKomponen teks={a.nama_tunjangan_snapshot} />
                                                 <span className="shrink-0 font-medium">+ {formatCurrency(a.nominal_snapshot)}</span>
                                             </li>
                                         ))}
@@ -582,7 +608,7 @@ export default function DataPenggajian({ headers, details, selectedHeaderId, fil
                                     <ul className="mt-2 space-y-1 text-xs text-red-600 dark:text-red-400">
                                         {d.deductions.map((x) => (
                                             <li key={x.id} className="flex justify-between gap-3">
-                                                <span className="min-w-0 truncate">{x.nama_potongan_snapshot}</span>
+                                                <NamaKomponen teks={x.nama_potongan_snapshot} />
                                                 <span className="shrink-0 font-medium">− {formatCurrency(x.nominal_snapshot)}</span>
                                             </li>
                                         ))}
@@ -591,7 +617,7 @@ export default function DataPenggajian({ headers, details, selectedHeaderId, fil
 
                                 {d.nominal_tambahan > 0 && (
                                     <div className="mt-2 flex justify-between gap-3 text-xs text-blue-600 dark:text-blue-400">
-                                        <span className="min-w-0 truncate">{d.keterangan_tambahan || 'Tambahan'}</span>
+                                        <span className="min-w-0 break-words">{d.keterangan_tambahan || 'Tambahan'}</span>
                                         <span className="shrink-0 font-medium">+ {formatCurrency(d.nominal_tambahan)}</span>
                                     </div>
                                 )}
@@ -646,24 +672,24 @@ export default function DataPenggajian({ headers, details, selectedHeaderId, fil
                                             <span className="text-xs text-stone-400">{d.employee?.jabatan?.nama_jabatan || '—'}</span>
                                         </td>
                                         <td className="whitespace-nowrap px-4 py-3 text-sm text-stone-700 dark:text-stone-200">{formatCurrency(d.gaji_pokok)}</td>
-                                        <td className="px-4 py-3 text-xs">
+                                        <td className="min-w-[14rem] px-4 py-3 text-xs">
                                             {d.allowances?.length > 0 ? (
                                                 <ul className="space-y-1 text-emerald-600 dark:text-emerald-400">
                                                     {d.allowances.map((a) => (
                                                         <li key={a.id} className="flex justify-between gap-3">
-                                                            <span className="truncate">{a.nama_tunjangan_snapshot}</span>
+                                                            <NamaKomponen teks={a.nama_tunjangan_snapshot} />
                                                             <span className="shrink-0 font-medium">{formatCurrency(a.nominal_snapshot)}</span>
                                                         </li>
                                                     ))}
                                                 </ul>
                                             ) : <span className="text-stone-400">—</span>}
                                         </td>
-                                        <td className="px-4 py-3 text-xs">
+                                        <td className="min-w-[14rem] px-4 py-3 text-xs">
                                             {d.deductions?.length > 0 ? (
                                                 <ul className="space-y-1 text-red-600 dark:text-red-400">
                                                     {d.deductions.map((x) => (
                                                         <li key={x.id} className="flex justify-between gap-3">
-                                                            <span className="truncate">{x.nama_potongan_snapshot}</span>
+                                                            <NamaKomponen teks={x.nama_potongan_snapshot} />
                                                             <span className="shrink-0 font-medium">{formatCurrency(x.nominal_snapshot)}</span>
                                                         </li>
                                                     ))}
@@ -822,7 +848,8 @@ export default function DataPenggajian({ headers, details, selectedHeaderId, fil
                     </div>
 
                     <p className="mt-4 rounded-xl bg-cream-100 p-3 text-xs leading-relaxed text-stone-600 dark:bg-coal-900/50 dark:text-stone-300">
-                        Tunjangan dan potongan tidak berubah — keduanya sudah tersimpan sebagai salinan saat penggajian dibuat.
+                        Tunjangan dan potongan tidak berubah — keduanya tersimpan sebagai salinan saat penggajian dibuat.
+                        Gunakan tombol <strong>Hitung Ulang</strong> bila pengaturan tunjangan atau absensi pegawai baru diubah.
                     </p>
 
                     <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -872,17 +899,20 @@ export default function DataPenggajian({ headers, details, selectedHeaderId, fil
                         'hapus-header': 'Hapus Periode Penggajian',
                         'hapus-detail': 'Keluarkan Pegawai',
                         'approve':      'Konfirmasi Persetujuan',
+                        'hitung-ulang': 'Hitung Ulang Komponen Gaji',
                     }[dialog.jenis];
 
                     const pesan = {
                         'hapus-header': `Hapus periode ${dialog.periode} beserta seluruh rincian gajinya?`,
                         'hapus-detail': `Keluarkan ${dialog.nama} dari daftar gaji periode ini?`,
                         'approve':      `Tandai penggajian ini sebagai "${dialog.label}"?`,
+                        'hitung-ulang': `Tunjangan dan potongan semua pegawai periode ${dialog.periode} dihitung ulang dari pengaturan gaji dan absensi terbaru. Gaji pokok tidak berubah.`,
                     }[dialog.jenis];
 
                     const jalankan = () => {
                         if (dialog.jenis === 'hapus-header') aksi(route('keuangan.penggajian.destroy_header', dialog.id), 'delete');
                         else if (dialog.jenis === 'hapus-detail') aksi(route('keuangan.penggajian.destroy_detail', dialog.id), 'delete');
+                        else if (dialog.jenis === 'hitung-ulang') aksi(route('keuangan.penggajian.hitung_ulang', selectedHeaderId));
                         else aksi(route('keuangan.penggajian.approve', selectedHeaderId), 'post', { stage: dialog.stage });
                     };
 

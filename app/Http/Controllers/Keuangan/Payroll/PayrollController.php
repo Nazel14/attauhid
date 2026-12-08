@@ -447,6 +447,12 @@ class PayrollController extends Controller
             $perHari = $t->jenis === 'Kehadiran';
             $nominal = $perHari ? $dasar * $hadir : $dasar;
 
+            // Komponen bernilai 0 (mis. 0 hari hadir, atau Override 0 untuk
+            // mengecualikan pegawai) tidak dicatat — tabel & slip tetap ringkas.
+            if ($nominal <= 0) {
+                continue;
+            }
+
             $detail->allowances()->create([
                 'nama_tunjangan_snapshot' => $perHari
                     ? $t->nama_tunjangan . ' (' . $hadir . ' hari × ' . $this->rupiah($dasar) . ')'
@@ -463,6 +469,11 @@ class PayrollController extends Controller
             $dasar   = $p->pivot?->nominal_override ?? $p->nominal_default;
             $perHari = $p->jenis === 'Kehadiran';
             $nominal = $perHari ? $dasar * $tidakMasuk : $dasar;
+
+            // Sama seperti tunjangan: 0 hari tidak masuk = tidak ada baris.
+            if ($nominal <= 0) {
+                continue;
+            }
 
             $detail->deductions()->create([
                 'nama_potongan_snapshot' => $perHari

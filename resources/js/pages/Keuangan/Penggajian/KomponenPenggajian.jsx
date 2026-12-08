@@ -38,6 +38,7 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
         nama_komponen: '',
         jenis: 'Tetap',
         nominal_default: '',
+        otomatis: false,
     });
 
     // Backend memakai nama kolom berbeda per tabel; form-nya satu.
@@ -45,6 +46,7 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
         [isT ? 'nama_tunjangan' : 'nama_potongan']: f.nama_komponen,
         jenis: f.jenis,
         nominal_default: f.nominal_default,
+        otomatis: f.otomatis,
     }));
 
     const pertamaKali = useRef(true);
@@ -91,6 +93,7 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
             nama_komponen: isT ? item.nama_tunjangan : item.nama_potongan,
             jenis: item.jenis,
             nominal_default: Math.floor(item.nominal_default).toString(),
+            otomatis: !!item.otomatis,
         });
         setIsModal(true);
     };
@@ -140,6 +143,15 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
         </span>
     );
 
+    const badgeOtomatis = (item) => item.otomatis ? (
+        <span className="inline-flex items-center gap-1 rounded-full bg-claude-500/10 px-2.5 py-1 text-xs font-medium text-claude-700 ring-1 ring-claude-500/25 dark:text-claude-300">
+            <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            Semua pegawai
+        </span>
+    ) : null;
+
     // Dipanggil sebagai fungsi biasa, BUKAN <Tabel />. Sebagai komponen
     // yang didefinisikan di dalam render, tipenya baru setiap render —
     // React me-mount ulang tabelnya dan input pencarian kehilangan fokus
@@ -181,6 +193,7 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
                                 </p>
                                 <span className="shrink-0">{badgeJenis(item.jenis)}</span>
                             </div>
+                            {item.otomatis && <div className="mt-2">{badgeOtomatis(item)}</div>}
 
                             <div className="mt-3 flex items-baseline justify-between gap-3">
                                 <span className="text-[10px] uppercase tracking-wider text-stone-400">
@@ -230,9 +243,15 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
                             {dataset?.data?.length > 0 ? dataset.data.map((item) => (
                                 <tr key={item.id} className="transition hover:bg-cream-50 dark:hover:bg-coal-600/40">
                                     <td className="px-6 py-4 text-sm font-medium text-stone-800 dark:text-cream-100">{isT ? item.nama_tunjangan : item.nama_potongan}</td>
-                                    <td className="px-6 py-4">{badgeJenis(item.jenis)}</td>
+                                    <td className="px-6 py-4">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            {badgeJenis(item.jenis)}
+                                            {badgeOtomatis(item)}
+                                        </div>
+                                    </td>
                                     <td className={`px-6 py-4 text-sm font-medium ${isT ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
                                         {formatCurrency(item.nominal_default)}
+                                        <span className="ml-1 text-xs font-normal text-stone-400">/ {item.jenis === 'Tetap' ? 'bulan' : 'hari'}</span>
                                     </td>
                                     {adaAksi && (
                                         <td className="whitespace-nowrap px-6 py-4 text-right text-xs">
@@ -284,6 +303,7 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
                 <h1 className="text-lg font-bold text-stone-800 dark:text-cream-50 sm:text-xl">Komponen Gaji</h1>
                 <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">
                     Komponen berjenis <strong>Per Kehadiran</strong> dikalikan jumlah hari saat penggajian dihitung.
+                    Komponen bertanda <strong>Semua pegawai</strong> otomatis ikut tanpa perlu dipasang satu per satu.
                 </p>
             </div>
 
@@ -331,7 +351,7 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
                             <div className="relative">
                                 <select value={data.jenis} onChange={(e) => setData('jenis', e.target.value)} className={selectModal}>
                                     <option value="Tetap">Tetap — nominal utuh setiap bulan</option>
-                                    <option value="Kehadiran">Per Kehadiran — dikalikan jumlah hari</option>
+                                    <option value="Kehadiran">Per Kehadiran — tarif per hari × jumlah hari</option>
                                 </select>
                                 <span className="mt-0.5 block"><ChevronModal /></span>
                             </div>
@@ -351,6 +371,24 @@ export default function KomponenPenggajian({ tunjangan, potongan, filters }) {
                             </p>
                             <InputError message={errors.nominal_default} className="mt-1.5" />
                         </div>
+
+                        <label className={`flex cursor-pointer items-start gap-3 rounded-xl p-3.5 ring-1 transition ${
+                            data.otomatis
+                                ? 'bg-claude-500/10 ring-claude-500/30'
+                                : 'bg-stone-50 ring-stone-200 hover:bg-cream-100 dark:bg-coal-900/50 dark:ring-coal-600 dark:hover:bg-coal-800'
+                        }`}>
+                            <input type="checkbox" checked={data.otomatis}
+                                onChange={(e) => setData('otomatis', e.target.checked)}
+                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-stone-300 text-claude-500 focus:ring-claude-500 dark:border-coal-500 dark:bg-coal-800" />
+                            <span className="min-w-0">
+                                <span className="block text-sm font-medium text-stone-800 dark:text-cream-100">Berlaku untuk semua pegawai</span>
+                                <span className="mt-0.5 block text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+                                    Otomatis dihitung untuk setiap pegawai aktif saat Generate atau Hitung Ulang, tanpa dipasang satu per satu.
+                                    Untuk mengecualikan seseorang, pasang komponen ini di Atur Komponen Gaji-nya dengan Override 0.
+                                </span>
+                                <InputError message={errors.otomatis} className="mt-1.5" />
+                            </span>
+                        </label>
                     </div>
 
                     <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
