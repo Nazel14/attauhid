@@ -314,6 +314,11 @@ Route::middleware([
         Route::get('/header/{header}/print', [PayrollController::class, 'printBulk'])
             ->middleware('permission:penggajian.cetak')->name('print_bulk');
 
+        // Hitung ulang tunjangan & potongan periode draft dari pengaturan
+        // gaji dan absensi terbaru. Gaji pokok yang sudah diedit tetap.
+        Route::post('/header/{header}/hitung-ulang', [PayrollController::class, 'hitungUlang'])
+            ->middleware('permission:penggajian.generate_batch')->name('hitung_ulang');
+
         // Gerbang per tahap ada di controller — satu route melayani tiga stage.
         Route::post('/header/{header}/approve', [PayrollController::class, 'approve'])
             ->middleware('permission:penggajian.lihat')->name('approve');
