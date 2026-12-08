@@ -3,14 +3,18 @@
 namespace App\Http\Controllers\Keuangan\Payroll;
 
 use App\Http\Controllers\Controller;
+use App\Models\Guru;
 use App\Models\Keuangan\Finance\MutasiKas;
 use App\Models\Keuangan\MasterData\Pegawai;
+use App\Models\Keuangan\MasterData\Potongan;
 use App\Models\Keuangan\MasterData\Rekening;
+use App\Models\Keuangan\MasterData\Tunjangan;
 use App\Models\Keuangan\Payroll\Absensi;
 use App\Models\Keuangan\Payroll\PayrollDetail;
 use App\Models\Keuangan\Payroll\PayrollHeader;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -41,6 +45,10 @@ class PayrollController extends Controller
         'disetujui' => 'diperiksa',
         'dibayar'   => 'disetujui',
     ];
+
+    /** Cache komponen "berlaku untuk semua pegawai" selama satu request. */
+    private ?Collection $tunjanganOtomatis = null;
+    private ?Collection $potonganOtomatis  = null;
 
     public function index(Request $request)
     {
@@ -206,6 +214,55 @@ class PayrollController extends Controller
         return redirect()->back()->with('success', 'Rincian gaji berhasil diperbarui.');
     }
 
+    /**
+     * Hitung ulang tunjangan & potongan seluruh pegawai pada periode draft.
+     *
+     * Snapshot komponen hanya dibuat saat generate / tambah pegawai, jadi
+     * tunjangan yang baru dipasang ke pegawai — atau absensi yang baru
+     * dilengkapi — setelah periode dibuat tidak akan muncul tanpa ini.
+     * Gaji pokok yang sudah diedit manual tetap dipertahankan.
+     */
+    public function hitungUlang(PayrollHeader $header)
+    {
+        abort_unless(Auth::user()->can('penggajian.generate_batch'), 403, 'Anda tidak memiliki akses untuk menghitung ulang.');
+
+        if ($header->status_approval !== 'draft') {
+            return redirect()->back()->withErrors(['status' => 'Hitung ulang hanya bisa dilakukan saat berstatus draft.']);
+        }
+
+        $jumlah = 0;
+
+        DB::transaction(function () use ($header, &$jumlah) {
+            $details    = $header->details()->get();
+            $pegawaiIds = [];
+
+            foreach ($details as $d) {
+                $pegawai = Pegawai::with(['defaultAllowances', 'defaultDeductions'])->find($d->employee_id);
+
+                // Pegawai yang sudah dihapus: snapshot lama dibiarkan apa adanya.
+                if (!$pegawai) {
+                    continue;
+                }
+
+                $d->allowances()->delete();
+                $d->deductions()->delete();
+
+                $this->isiKomponen($d, $pegawai, $header);
+
+                $pegawaiIds[] = $pegawai->id;
+                $jumlah++;
+            }
+
+            foreach ($this->kelasDiampu($pegawaiIds) as $kelasId) {
+                $this->hitungSubsidiKelas($header, $kelasId);
+            }
+
+            $this->hitungTotalHeader($header);
+        });
+
+        return redirect()->back()->with('success', "Komponen gaji {$jumlah} pegawai berhasil dihitung ulang.");
+    }
+
     public function destroyHeader(PayrollHeader $header)
     {
         if ($header->status_approval !== 'draft') {
@@ -354,9 +411,6 @@ class PayrollController extends Controller
     /** Buat satu baris detail lengkap dengan snapshot tunjangan & potongan. */
     private function buatDetail(PayrollHeader $header, Pegawai $pegawai, $gajiPokok): PayrollDetail
     {
-        $hadir      = $this->hitungAbsensi($pegawai, $header, ['Hadir']);
-        $tidakMasuk = $this->hitungAbsensi($pegawai, $header, Absensi::TIDAK_MASUK);
-
         $detail = PayrollDetail::create([
             'payroll_header_id' => $header->id,
             'employee_id'       => $pegawai->id,
@@ -364,18 +418,40 @@ class PayrollController extends Controller
             'take_home_pay'     => 0,
         ]);
 
+        $this->isiKomponen($detail, $pegawai, $header);
+
+        return $detail;
+    }
+
+    /**
+     * Isi (atau isi ulang) snapshot tunjangan & potongan satu detail dari
+     * pengaturan gaji pegawai dan absensi periode tersebut. Snapshot lama
+     * harus sudah dihapus sebelum fungsi ini dipanggil.
+     *
+     * Komponen berjenis Kehadiran dicatat lengkap dengan rumusnya
+     * ("21 hari × Rp 20.000") supaya nominalnya bisa dicek dari tabel
+     * maupun slip gaji tanpa membuka database.
+     */
+    private function isiKomponen(PayrollDetail $detail, Pegawai $pegawai, PayrollHeader $header): void
+    {
+        $hadir      = $this->hitungAbsensi($pegawai, $header, ['Hadir']);
+        $tidakMasuk = $this->hitungAbsensi($pegawai, $header, Absensi::TIDAK_MASUK);
+
         $totalTunjangan = 0;
 
-        foreach ($pegawai->defaultAllowances as $t) {
-            $dasar   = $t->pivot->nominal_override ?? $t->nominal_default;
-            // Versi asli juga menebak dari nama komponen (str_contains 'hadir'),
-            // sehingga "Tunjangan Kehadiran Rapat" berjenis Tetap ikut dikalikan
-            // jumlah hari. Kolom `jenis` sudah wajib diisi, jadi itu saja acuannya.
-            $nominal = $t->jenis === 'Kehadiran' ? $dasar * $hadir : $dasar;
+        foreach ($this->tunjanganPegawai($pegawai) as $t) {
+            $dasar = $t->pivot?->nominal_override ?? $t->nominal_default;
+            // Hanya kolom `jenis` yang jadi acuan, bukan tebakan dari nama
+            // komponen — "Tunjangan Kehadiran Rapat" berjenis Tetap tidak
+            // ikut dikalikan jumlah hari.
+            $perHari = $t->jenis === 'Kehadiran';
+            $nominal = $perHari ? $dasar * $hadir : $dasar;
 
             $detail->allowances()->create([
-                'nama_tunjangan_snapshot' => $t->nama_tunjangan,
-                'nominal_snapshot'        => $nominal,
+                'nama_tunjangan_snapshot' => $perHari
+                    ? $t->nama_tunjangan . ' (' . $hadir . ' hari × ' . $this->rupiah($dasar) . ')'
+                    : $t->nama_tunjangan,
+                'nominal_snapshot' => $nominal,
             ]);
 
             $totalTunjangan += $nominal;
@@ -383,25 +459,70 @@ class PayrollController extends Controller
 
         $totalPotongan = 0;
 
-        foreach ($pegawai->defaultDeductions as $p) {
-            $dasar   = $p->pivot->nominal_override ?? $p->nominal_default;
-            $nominal = $p->jenis === 'Kehadiran' ? $dasar * $tidakMasuk : $dasar;
+        foreach ($this->potonganPegawai($pegawai) as $p) {
+            $dasar   = $p->pivot?->nominal_override ?? $p->nominal_default;
+            $perHari = $p->jenis === 'Kehadiran';
+            $nominal = $perHari ? $dasar * $tidakMasuk : $dasar;
 
             $detail->deductions()->create([
-                'nama_potongan_snapshot' => $p->nama_potongan,
-                'nominal_snapshot'       => $nominal,
+                'nama_potongan_snapshot' => $perHari
+                    ? $p->nama_potongan . ' (' . $tidakMasuk . ' hari × ' . $this->rupiah($dasar) . ')'
+                    : $p->nama_potongan,
+                'nominal_snapshot' => $nominal,
             ]);
 
             $totalPotongan += $nominal;
         }
 
+        // Subsidi kelas dihitung ulang terpisah oleh hitungSubsidiKelas().
         $detail->update([
-            'total_tunjangan' => $totalTunjangan,
-            'total_potongan'  => $totalPotongan,
-            'take_home_pay'   => $gajiPokok + $totalTunjangan - $totalPotongan,
+            'total_tunjangan'     => $totalTunjangan,
+            'total_potongan'      => $totalPotongan,
+            'nominal_tambahan'    => 0,
+            'keterangan_tambahan' => null,
+            'take_home_pay'       => $detail->gaji_pokok + $totalTunjangan - $totalPotongan,
         ]);
+    }
 
-        return $detail;
+    /**
+     * Tunjangan yang berlaku untuk seorang pegawai: yang dipasang manual
+     * di Atur Komponen Gaji, ditambah komponen bertanda "otomatis".
+     *
+     * Bila komponen otomatis juga dipasang manual, versi manual yang
+     * dipakai — termasuk Override-nya. Override 0 berarti pegawai itu
+     * dikecualikan dari komponen otomatis tersebut.
+     */
+    private function tunjanganPegawai(Guru $pegawai): Collection
+    {
+        $this->tunjanganOtomatis ??= Tunjangan::where('otomatis', true)->get();
+
+        return $this->gabungKomponen($pegawai->defaultAllowances, $this->tunjanganOtomatis);
+    }
+
+    /** Sama seperti tunjanganPegawai(), untuk potongan. */
+    private function potonganPegawai(Guru $pegawai): Collection
+    {
+        $this->potonganOtomatis ??= Potongan::where('otomatis', true)->get();
+
+        return $this->gabungKomponen($pegawai->defaultDeductions, $this->potonganOtomatis);
+    }
+
+    private function gabungKomponen($manual, Collection $otomatis): Collection
+    {
+        $hasil = collect($manual)->keyBy('id');
+
+        foreach ($otomatis as $k) {
+            if (!$hasil->has($k->id)) {
+                $hasil->put($k->id, $k);
+            }
+        }
+
+        return $hasil->values();
+    }
+
+    private function rupiah($angka): string
+    {
+        return 'Rp ' . number_format((float) $angka, 0, ',', '.');
     }
 
     private function hitungAbsensi(Pegawai $pegawai, PayrollHeader $header, array $status): int
@@ -462,9 +583,11 @@ class PayrollController extends Controller
         $tarif = [];
 
         foreach ($details as $d) {
-            $tarif[$d->employee_id] = $d->employee->defaultDeductions
-                ->where('jenis', 'Kehadiran')
-                ->sum(fn ($p) => $p->pivot->nominal_override ?? $p->nominal_default);
+            $tarif[$d->employee_id] = $d->employee
+                ? $this->potonganPegawai($d->employee)
+                    ->where('jenis', 'Kehadiran')
+                    ->sum(fn ($p) => $p->pivot?->nominal_override ?? $p->nominal_default)
+                : 0;
         }
 
         $absensi = Absensi::whereIn('employee_id', $details->pluck('employee_id'))

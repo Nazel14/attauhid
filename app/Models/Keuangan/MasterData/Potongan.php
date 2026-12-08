@@ -11,9 +11,11 @@ class Potongan extends Model
 
     protected $table = 'deductions';
 
-    protected $fillable = ['nama_potongan', 'jenis', 'nominal_default'];
+    protected $fillable = ['nama_potongan', 'jenis', 'nominal_default', 'otomatis'];
 
     protected $casts = [
         'nominal_default' => 'decimal:2',
+        // true = berlaku untuk semua pegawai aktif tanpa dipasang satu per satu.
+        'otomatis'        => 'boolean',
     ];
 }

@@ -88,16 +88,23 @@ class KomponenGajiController extends Controller
 
     private function validasi(Request $request, string $kolomNama, $abaikanId = null, ?string $tabel = null): array
     {
-        return $request->validate([
+        $data = $request->validate([
             $kolomNama        => 'required|string|max:255',
             'jenis'           => 'required|in:Tetap,Kehadiran',
             'nominal_default' => 'required|numeric|min:0',
+            'otomatis'        => 'nullable|boolean',
         ], [
             "{$kolomNama}.required"    => 'Nama komponen wajib diisi.',
             'jenis.required'           => 'Jenis komponen wajib dipilih.',
             'nominal_default.required' => 'Nominal default wajib diisi.',
             'nominal_default.numeric'  => 'Nominal harus berupa angka.',
         ]);
+
+        // Centang "berlaku untuk semua pegawai". boolean() agar nilai
+        // kosong / tidak terkirim tetap tersimpan sebagai false.
+        $data['otomatis'] = $request->boolean('otomatis');
+
+        return $data;
     }
 
     private function kolomAman(?string $kolom, array $izin): string
