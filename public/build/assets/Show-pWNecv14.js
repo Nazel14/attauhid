@@ -1,0 +1,1 @@
+import{o as t}from"./app-DQT8amXZ.js";import{K as r}from"./KeuanganLayout-Uh9Ft670.js";import m from"./Show-BSZ5afgQ.js";import"./LogoutButton-CBAH5ku0.js";import"./AppLogo-D8TrFSk9.js";import"./AuthenticatedLayout-CYXP-dOw.js";import"./LaporanNotifier-wQfYffEq.js";function f(o){return t.jsx(m,{...o,Layout:r})}export{f as default};
