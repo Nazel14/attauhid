@@ -199,6 +199,8 @@ const I = {
     // tapi luruh jadi gumpalan di 16px — dan dalam mode sidebar menciut,
     // ikon adalah satu-satunya petunjuk karena labelnya hilang.
     ttd: 'M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z',
+    // Papan klip berdaftar: catatan riwayat aktivitas.
+    log: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01',
 };
 
 // Modul keuangan diport bertahap. Menu yang route-nya belum ada
@@ -614,6 +616,9 @@ export default function KeuanganLayout({ children }) {
                 { name: 'keuangan.pengaturan.role.index', label: 'Management Role', perm: ['sistem.role.kelola', 'sistem.kelola_role'], icon: I.role },
                 { name: 'keuangan.pengaturan.user.index', label: 'Management User', perm: ['sistem.user.kelola', 'sistem.kelola_user'], icon: I.userMgmt },
                 { name: 'keuangan.pengaturan.identitas.index', label: 'Identitas & Tanda Tangan', perm: [], icon: I.ttd },
+                // Jejak perubahan data & persetujuan di panel keuangan.
+                // Rutenya di grup role:super-admin, jadi ikut aturan grup ini.
+                { name: 'keuangan.pengaturan.logs.index', label: 'Log Aktivitas', perm: [], icon: I.log },
             ],
         },
     ]

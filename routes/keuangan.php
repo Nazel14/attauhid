@@ -21,6 +21,7 @@ use App\Http\Controllers\Keuangan\Outbound\RkasController;
 use App\Http\Controllers\System\RoleController;
 use App\Http\Controllers\System\UserController;
 use App\Http\Controllers\Keuangan\Pengaturan\IdentitasController;
+use App\Http\Controllers\Keuangan\LogAktivitasController;
 use Illuminate\Support\Facades\Route;
 
 /* ======================================
@@ -373,9 +374,17 @@ Route::middleware([
             Route::delete('/{user}', [UserController::class, 'destroy'])->name('destroy');
         });
 
-                Route::prefix('identitas')->name('identitas.')->group(function () {
+        Route::prefix('identitas')->name('identitas.')->group(function () {
             Route::get('/', [IdentitasController::class, 'index'])->name('index');
             Route::post('/', [IdentitasController::class, 'update'])->name('update');
+        });
+
+        // Log aktivitas panel keuangan (tabel log_activities, panel = keuangan).
+        Route::prefix('log')->name('logs.')->group(function () {
+            Route::get('/', [LogAktivitasController::class, 'index'])->name('index');
+            Route::post('/cleanup', [LogAktivitasController::class, 'cleanup'])->name('cleanup');
+            Route::get('/{log}', [LogAktivitasController::class, 'show'])->name('show');
+            Route::delete('/{log}', [LogAktivitasController::class, 'destroy'])->name('destroy');
         });
     });
 });

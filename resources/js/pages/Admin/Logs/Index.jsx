@@ -177,8 +177,27 @@ function Pagination({ links = [] }) {
 /* ============================================================
  * MAIN PAGE
  * ============================================================ */
-export default function Index({ logs, users = [], roles = [], modules = {}, activityTypes = {}, stats = {}, filters = {}, canManage = false }) {
+// Label panel untuk chip saat super-admin melihat "Semua panel".
+const PANEL_LABEL = { tahfizh: 'Tahfizh', keuangan: 'Keuangan', umum: 'Umum' };
+const PANEL_COLORS = {
+    tahfizh: 'bg-claude-500/10 text-claude-700 border-claude-500/30 dark:text-claude-300',
+    keuangan: 'bg-teal-100 text-teal-700 border-teal-300 dark:bg-teal-950/50 dark:text-teal-400 dark:border-teal-800/30',
+};
+
+/**
+ * Halaman log dipakai dua panel. Panel keuangan merender halaman ini
+ * lewat Pages/Keuangan/Logs/Index.jsx dengan Layout = KeuanganLayout;
+ * nama route & panel datang dari controller.
+ */
+export default function Index({
+    logs, users = [], roles = [], modules = {}, activityTypes = {}, stats = {}, filters = {}, canManage = false,
+    panel = 'tahfizh', panelAktif = 'tahfizh', routePrefix = 'admin.logs', dashboardRoute = 'admin.dashboard',
+    Layout = AuthenticatedLayout,
+}) {
     const { flash = {} } = usePage().props;
+    const r = (aksi, param) => route(`${routePrefix}.${aksi}`, param);
+    const keuangan = panel === 'keuangan';
+    const semuaPanel = panelAktif === 'semua';
     const list = logs?.data ?? [];
     const activeTab = filters.tab || 'all';
 
@@ -199,14 +218,25 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
         return Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== '' && v !== null && v !== undefined));
     };
 
-    const tabs = [
+    // Panel keuangan tidak punya login/guru/santri sendiri — tab-nya
+    // diganti persetujuan (approve, tolak, submit).
+    const tabs = keuangan ? [
+        { key: 'all', label: 'Semua' },
+        { key: 'crud', label: 'Tambah / Ubah / Hapus' },
+        { key: 'approval', label: 'Persetujuan' },
+    ] : [
         { key: 'all', label: 'Semua' },
         { key: 'auth', label: 'Autentikasi' },
         { key: 'crud', label: 'CRUD' },
+        { key: 'approval', label: 'Persetujuan' },
         { key: 'admin', label: 'Admin Only' },
         { key: 'guru', label: 'Guru Only' },
         { key: 'santri', label: 'Siswa Only' },
     ];
+
+    const ChipPanel = ({ log }) => (semuaPanel && log.panel && log.panel !== 'umum' ? (
+        <span className={`${CHIP} ${PANEL_COLORS[log.panel] || DEFAULT_CHIP}`}>{PANEL_LABEL[log.panel] || log.panel}</span>
+    ) : null);
 
     /* ---- Form Filter (GET) ---- */
     const filterForm = useForm({
@@ -221,7 +251,7 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
 
     const submitFilter = (e) => {
         e.preventDefault();
-        filterForm.get(route('admin.logs.index', buildQuery({ tab: activeTab, ...filterForm.data })), {
+        filterForm.get(r('index', buildQuery({ tab: activeTab, ...filterForm.data })), {
             preserveState: true,
             preserveScroll: true,
         });
@@ -235,7 +265,7 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
     const cleanupForm = useForm({ days: '30' });
     const submitCleanup = (e) => {
         e.preventDefault();
-        cleanupForm.post(route('admin.logs.cleanup'), {
+        cleanupForm.post(r('cleanup'), {
             preserveScroll: true,
             onSuccess: () => setCleanupOpen(false),
         });
@@ -244,19 +274,19 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
     /* ---- Delete ---- */
     const deleteLog = (log) => {
         if (confirm('Apakah Anda yakin ingin menghapus log ini?')) {
-            router.delete(route('admin.logs.destroy', log.id), { preserveScroll: true });
+            router.delete(r('destroy', log.id), { preserveScroll: true });
         }
     };
 
     return (
-        <AuthenticatedLayout>
-            <Head title="Log Activity" />
+        <Layout>
+            <Head title={keuangan ? 'Log Aktivitas Keuangan' : 'Log Activity'} />
             <Toast notif={notif} onClose={() => setNotif(null)} duration={NOTIF_DURATION} />
 
         <div>
             {/* Tombol kembali — mobile saja */}
             <Link
-                href={route('admin.dashboard')}
+                href={route(dashboardRoute)}
                 className="mb-4 inline-flex items-center gap-1.5 rounded-xl border border-cream-300 bg-white px-3 py-2 text-xs font-semibold text-stone-600 shadow-sm transition hover:bg-cream-100 active:scale-95 sm:hidden dark:border-coal-600 dark:bg-coal-700 dark:text-stone-300 dark:hover:bg-coal-600"
             >
                 <ArrowLeftIcon className="h-4 w-4" />
@@ -269,8 +299,14 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
                         <DocIcon className="w-6 h-6 text-white" />
                     </div>
                     <div className="flex-1 min-w-0">
-                        <h1 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100">Log Activity</h1>
-                        <p className="text-[11px] text-stone-500 dark:text-stone-500 mt-0.5">Monitor semua aktivitas pengguna di sistem</p>
+                        <h1 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100">{keuangan ? 'Log Aktivitas Keuangan' : 'Log Activity'}</h1>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-500 mt-0.5">
+                            {semuaPanel
+                                ? 'Menampilkan aktivitas semua panel'
+                                : keuangan
+                                    ? 'Jejak perubahan data dan persetujuan di panel keuangan'
+                                    : 'Monitor semua aktivitas pengguna di panel tahfizh'}
+                        </p>
                     </div>
                     {canManage && (
                         <button onClick={() => setCleanupOpen(true)}
@@ -280,6 +316,24 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
                         </button>
                     )}
                 </div>
+
+                {/* ===== PILIH PANEL (super-admin) ===== */}
+                {canManage && (
+                    <div className="mb-4 inline-flex rounded-xl bg-cream-200 p-1 dark:bg-coal-700">
+                        {[
+                            { key: panel, label: keuangan ? 'Panel Keuangan' : 'Panel Tahfizh' },
+                            { key: 'semua', label: 'Semua Panel' },
+                        ].map((p) => (
+                            <Link key={p.key} preserveScroll
+                                href={r('index', p.key === 'semua' ? { panel: 'semua' } : {})}
+                                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${panelAktif === p.key
+                                    ? 'bg-white text-stone-900 shadow-sm dark:bg-coal-600 dark:text-stone-100'
+                                    : 'text-stone-500 hover:text-stone-700 dark:text-stone-400 dark:hover:text-stone-200'}`}>
+                                {p.label}
+                            </Link>
+                        ))}
+                    </div>
+                )}
 
                 {/* ===== STATS CARDS ===== */}
                 <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
@@ -359,7 +413,7 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
                                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-claude-600 hover:bg-claude-500 text-white text-xs font-bold rounded-lg transition">
                                 <FilterIcon className="w-3.5 h-3.5" /> Filter
                             </button>
-                            <Link href={route('admin.logs.index')}
+                            <Link href={r('index', semuaPanel ? { panel: 'semua' } : {})}
                                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-stone-100 hover:bg-stone-200 dark:bg-coal-700 dark:hover:bg-coal-600 text-stone-700 dark:text-stone-300 text-xs font-semibold rounded-lg transition">
                                 <RefreshIcon className="w-3.5 h-3.5" /> Reset
                             </Link>
@@ -372,7 +426,7 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
                     {tabs.map((t) => {
                         const isActive = activeTab === t.key;
                         return (
-                            <Link key={t.key} href={route('admin.logs.index', buildQuery({ tab: t.key }))}
+                            <Link key={t.key} href={r('index', buildQuery({ tab: t.key }))}
                                 className={`px-3 py-1.5 text-xs rounded-lg transition ${isActive
                                     ? 'font-bold bg-claude-600 text-white'
                                     : 'font-semibold bg-cream-200 hover:bg-cream-300 text-stone-600 dark:bg-coal-600 dark:hover:bg-coal-500 dark:text-stone-400'}`}>
@@ -409,7 +463,7 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
                             </div>
                         ) : list.map((log) => (
                             <div key={log.id}>
-                                <Link href={route('admin.logs.show', log.id)}
+                                <Link href={r('show', log.id)}
                                     className="block px-4 py-3 hover:bg-stone-50 dark:hover:bg-coal-700/30 active:bg-stone-100 dark:active:bg-coal-700/50 transition">
                                     <div className="flex items-center gap-2.5 mb-1.5">
                                         <span className={`w-2 h-2 rounded-full flex-shrink-0 ${ACTIVITY_DOT[log.activity_type] || 'bg-stone-400'}`} />
@@ -422,6 +476,7 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
                                         <span className={`${CHIP} ${ACTIVITY_COLORS[log.activity_type] || DEFAULT_CHIP}`}>{log.formatted_activity_type}</span>
                                         <span className="text-[10px] text-stone-400">·</span>
                                         <span className="text-[10px] text-stone-500 font-medium">{log.formatted_module}</span>
+                                        <ChipPanel log={log} />
                                     </div>
                                 </Link>
                                 {canManage && (
@@ -461,11 +516,13 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
                                         <td className="px-4 py-3 text-sm font-medium text-stone-700 dark:text-stone-300 whitespace-nowrap">{log.user?.name ?? 'N/A'}</td>
                                         <td className="px-4 py-3"><span className={`${CHIP} ${ROLE_COLORS[log.role] || DEFAULT_CHIP}`}>{capitalize(log.role)}</span></td>
                                         <td className="px-4 py-3"><span className={`${CHIP} ${ACTIVITY_COLORS[log.activity_type] || DEFAULT_CHIP}`}>{log.formatted_activity_type}</span></td>
-                                        <td className="px-4 py-3 text-xs text-stone-500 dark:text-stone-400 whitespace-nowrap">{log.formatted_module}</td>
+                                        <td className="px-4 py-3 text-xs text-stone-500 dark:text-stone-400 whitespace-nowrap">
+                                            <div className="flex items-center gap-1.5">{log.formatted_module}<ChipPanel log={log} /></div>
+                                        </td>
                                         <td className="px-4 py-3 text-xs text-stone-500 max-w-xs truncate">{log.description}</td>
                                         <td className="px-4 py-3 whitespace-nowrap text-center">
                                             <div className="flex items-center justify-center gap-1.5">
-                                                <Link href={route('admin.logs.show', log.id)}
+                                                <Link href={r('show', log.id)}
                                                     className="px-2.5 py-1.5 bg-claude-500/10 hover:bg-claude-500/20 border border-claude-500/20 text-claude-600 dark:text-claude-400 text-xs font-semibold rounded-lg transition">Detail</Link>
                                                 {canManage && (
                                                     <button onClick={() => deleteLog(log)}
@@ -531,6 +588,6 @@ export default function Index({ logs, users = [], roles = [], modules = {}, acti
                 @keyframes slideUp{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:translateY(0)}}
                 @media(min-width:640px){@keyframes slideUp{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}}
             `}</style>
-        </AuthenticatedLayout>
+        </Layout>
     );
 }

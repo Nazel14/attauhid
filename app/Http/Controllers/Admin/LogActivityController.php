@@ -9,21 +9,44 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
+/**
+ * Log activity panel tahfizh.
+ *
+ * Panel keuangan memakai controller yang sama lewat turunan
+ * App\Http\Controllers\Keuangan\LogAktivitasController, yang cukup
+ * mengganti tiga properti di bawah. Datanya satu tabel, dipisah lewat
+ * kolom `panel`.
+ */
 class LogActivityController extends Controller
 {
+    /** Panel yang ditampilkan halaman ini (lihat LogActivity::PANEL_*). */
+    protected string $panel = LogActivity::PANEL_TAHFIZH;
+
+    /** Folder halaman Inertia: {$halaman}/Index dan {$halaman}/Show. */
+    protected string $halaman = 'Admin/Logs';
+
+    /** Prefix nama route: {$rute}.index, .show, .destroy, .cleanup. */
+    protected string $rute = 'admin.logs';
+
+    /** Route tombol "Kembali ke Dashboard" di mobile. */
+    protected string $ruteDashboard = 'admin.dashboard';
+
     public function index(Request $request)
     {
-        $query = LogActivity::with('user')->latest();
+        $panel = $this->panelAktif($request);
+
+        $query = LogActivity::with('user')->byPanel($panel)->latest();
 
         $tab = $request->input('tab', 'all');
 
         match ($tab) {
-            'auth'   => $query->whereIn('activity_type', ['login', 'logout']),
-            'crud'   => $query->whereIn('activity_type', ['create', 'update', 'delete']),
-            'admin'  => $query->where('role', 'admin'),
-            'guru'   => $query->where('role', 'guru'),
-            'santri' => $query->where('role', 'santri'),
-            default  => null,
+            'auth'     => $query->whereIn('activity_type', ['login', 'logout']),
+            'crud'     => $query->whereIn('activity_type', ['create', 'update', 'delete']),
+            'approval' => $query->whereIn('activity_type', ['submit', 'approve', 'reject']),
+            'admin'    => $query->where('role', 'admin'),
+            'guru'     => $query->where('role', 'guru'),
+            'santri'   => $query->where('role', 'santri'),
+            default    => null,
         };
 
         if ($request->filled('role') && $tab === 'all') {
@@ -61,6 +84,7 @@ class LogActivityController extends Controller
                     'name' => $log->user->name,
                 ] : null,
                 'role' => $log->role,
+                'panel' => $log->panel,
                 'activity_type' => $log->activity_type,
                 'formatted_activity_type' => $log->formatted_activity_type,
                 'module' => $log->module,
@@ -71,20 +95,19 @@ class LogActivityController extends Controller
             ];
         });
 
-        $users         = User::orderBy('name')->get(['id', 'name', 'role']);
-        // Dibaca dari tabel users, bukan ditulis tetap — database sudah punya
-        // sembilan role, dan daftar tetap akan ketinggalan lagi begitu
-        // bertambah satu.
-        $roles         = User::query()
+        // Hanya user & role yang pernah muncul di log panel ini — daftar
+        // filter panel keuangan tidak dipenuhi ratusan akun santri.
+        $userIds = LogActivity::byPanel($panel)->select('user_id')->distinct()->pluck('user_id')->filter();
+        $users   = User::whereIn('id', $userIds)->orderBy('name')->get(['id', 'name', 'role']);
+        $roles   = LogActivity::byPanel($panel)
             ->select('role')->distinct()->orderBy('role')
             ->pluck('role')->filter()->values();
-        $modules       = $this->getModules();
-        $activityTypes = $this->getActivityTypes();
-        $stats         = $this->getStatistics($request);
 
-        // ✅ FIXED: sebelumnya view('admin.logs.index', ...) padahal frontend-nya
-        // React/Inertia. Ini menyebabkan halaman gagal merender komponen React.
-        return Inertia::render('Admin/Logs/Index', [
+        $modules       = $this->getModules($panel);
+        $activityTypes = $this->getActivityTypes();
+        $stats         = $this->getStatistics($request, $panel);
+
+        return Inertia::render("{$this->halaman}/Index", [
             'logs'          => $logs,
             'users'         => $users,
             'roles'         => $roles,
@@ -92,18 +115,23 @@ class LogActivityController extends Controller
             'activityTypes' => $activityTypes,
             'stats'         => $stats,
             'filters'       => $request->only([
-                'tab', 'role', 'module', 'activity_type', 'user_id', 'date_from', 'date_to', 'search',
+                'tab', 'role', 'module', 'activity_type', 'user_id', 'date_from', 'date_to', 'search', 'panel',
             ]),
-            'canManage' => auth()->user()->hasPermissionTo('kelola-admin'),
+            'canManage'     => $this->bolehKelola(),
+            'panel'         => $this->panel,
+            'panelAktif'    => $panel,
+            'routePrefix'   => $this->rute,
+            'dashboardRoute'=> $this->ruteDashboard,
         ]);
     }
 
     public function show(LogActivity $log)
     {
+        $this->pastikanMilikPanel($log);
+
         $log->load('user');
 
-        // ✅ FIXED: view() -> Inertia::render(), data di-flatten jadi array plain.
-        return Inertia::render('Admin/Logs/Show', [
+        return Inertia::render("{$this->halaman}/Show", [
             'log' => [
                 'id' => $log->id,
                 'user' => $log->user ? [
@@ -111,6 +139,7 @@ class LogActivityController extends Controller
                     'name' => $log->user->name,
                 ] : null,
                 'role' => $log->role,
+                'panel' => $log->panel,
                 'activity_type' => $log->activity_type,
                 'formatted_activity_type' => $log->formatted_activity_type,
                 'module' => $log->module,
@@ -127,14 +156,15 @@ class LogActivityController extends Controller
                 'created_at_time' => optional($log->created_at)->format('H:i:s'),
                 'created_at_human' => optional($log->created_at)->diffForHumans(),
             ],
-            'canManage' => auth()->user()->hasPermissionTo('kelola-admin'),
+            'canManage'   => $this->bolehKelola(),
+            'routePrefix' => $this->rute,
         ]);
     }
 
     public function cleanup(Request $request)
     {
-        if (!auth()->user()->hasPermissionTo('kelola-admin')) {
-            return redirect()->route('admin.logs.index')
+        if (! $this->bolehKelola()) {
+            return redirect()->route("{$this->rute}.index")
                 ->with('error', 'Hanya Super Admin yang dapat menghapus log activity!');
         }
 
@@ -142,29 +172,35 @@ class LogActivityController extends Controller
 
         $days       = $request->days;
         $cutoffDate = now()->subDays($days);
-        $count      = LogActivity::where('created_at', '<', $cutoffDate)->count();
+
+        // Cleanup hanya menyentuh log panel ini — membersihkan log tahfizh
+        // tidak ikut menghapus jejak keuangan, dan sebaliknya.
+        $target = fn () => LogActivity::byPanel($this->panel)->where('created_at', '<', $cutoffDate);
+        $count  = $target()->count();
 
         if ($count === 0) {
-            return redirect()->route('admin.logs.index')
+            return redirect()->route("{$this->rute}.index")
                 ->with('success', 'Tidak ada log yang perlu dihapus untuk periode yang dipilih.');
         }
 
-        LogActivity::where('created_at', '<', $cutoffDate)->delete();
+        $target()->delete();
 
-        return redirect()->route('admin.logs.index')
+        return redirect()->route("{$this->rute}.index")
             ->with('success', "Berhasil menghapus {$count} log activity yang lebih dari {$days} hari.");
     }
 
     public function destroy(LogActivity $log)
     {
-        if (!auth()->user()->hasPermissionTo('kelola-admin')) {
-            return redirect()->route('admin.logs.index')
+        if (! $this->bolehKelola()) {
+            return redirect()->route("{$this->rute}.index")
                 ->with('error', 'Hanya Super Admin yang dapat menghapus log activity!');
         }
 
+        $this->pastikanMilikPanel($log);
+
         try {
             $log->delete();
-            return redirect()->route('admin.logs.index')
+            return redirect()->route("{$this->rute}.index")
                 ->with('success', 'Log activity berhasil dihapus.');
         } catch (\Exception $e) {
             return redirect()->back()
@@ -172,15 +208,47 @@ class LogActivityController extends Controller
         }
     }
 
-    private function getStatistics($request)
+    /* ================= Helper ================= */
+
+    protected function bolehKelola(): bool
     {
-        // Satu sumber untuk semua angka.
-        //
-        // Versi lama membatasi $total dengan recent(30) tapi tidak
-        // membatasi by_role, sehingga jumlah per role bisa jauh melebihi
-        // "Total Logs" — dua satuan berbeda dipajang berdampingan dan
-        // angkanya tampak mustahil.
-        $dasar = fn () => LogActivity::query()
+        return (bool) auth()->user()?->hasPermissionTo('kelola-admin');
+    }
+
+    /**
+     * Panel yang sedang dilihat. Super-admin boleh memilih "semua" lewat
+     * ?panel=semua untuk melihat log kedua panel sekaligus; pengguna lain
+     * selalu terkunci ke panel halaman ini.
+     */
+    protected function panelAktif(Request $request): string
+    {
+        return $request->input('panel') === 'semua' && $this->bolehKelola()
+            ? 'semua'
+            : $this->panel;
+    }
+
+    /**
+     * Log panel lain tidak boleh dibuka lewat URL panel ini — admin
+     * tahfizh tidak bisa mengintip log keuangan dengan menebak id.
+     * Super-admin dikecualikan.
+     */
+    protected function pastikanMilikPanel(LogActivity $log): void
+    {
+        if ($this->bolehKelola()) {
+            return;
+        }
+
+        $boleh = $this->panel === LogActivity::PANEL_TAHFIZH
+            ? in_array($log->panel, [LogActivity::PANEL_TAHFIZH, LogActivity::PANEL_UMUM], true)
+            : $log->panel === $this->panel;
+
+        abort_unless($boleh, 404);
+    }
+
+    protected function getStatistics($request, string $panel)
+    {
+        // Satu sumber untuk semua angka, dibatasi panel dan rentang tanggal.
+        $dasar = fn () => LogActivity::byPanel($panel)
             ->when($request->filled('date_from'),
                 fn ($q) => $q->whereDate('created_at', '>=', $request->date_from))
             ->when($request->filled('date_to'),
@@ -188,12 +256,9 @@ class LogActivityController extends Controller
 
         return [
             'total' => $dasar()->count(),
-            'today' => LogActivity::today()->count(),
+            'today' => LogActivity::byPanel($panel)->today()->count(),
 
-            // Diurutkan dari yang terbanyak. Halaman mengambil tiga teratas,
-            // jadi role mana pun bisa muncul tanpa ditulis tetap di kode —
-            // termasuk bendahara dan role yayasan yang sebelumnya tidak
-            // punya kartu sama sekali.
+            // Diurutkan dari yang terbanyak. Halaman mengambil tiga teratas.
             'by_role' => $dasar()
                 ->select('role', DB::raw('count(*) as total'))
                 ->groupBy('role')
@@ -219,50 +284,27 @@ class LogActivityController extends Controller
         ];
     }
 
-    private function getModules()
+    protected function getModules(string $panel)
     {
-        // Label yang sudah dirapikan manual, dipakai lebih dulu.
-        $label = [
-            'auth'          => 'Autentikasi',
-            'santri'        => 'Santri',
-            'guru'          => 'Guru',
-            'kelas'         => 'Kelas',
-            'presensi'      => 'Presensi',
-            'setoran'       => 'Setoran',
-            'rapot'         => 'Rapot',
-            'sesi-presensi' => 'Sesi Presensi',
-            'monitoring'    => 'Monitoring',
-            'log-activity'  => 'Log Activity',
+        // Label rapi dari model, lalu modul yang benar-benar ada di log
+        // panel ini tapi belum berlabel ikut ditambahkan sendiri.
+        $label = match ($panel) {
+            LogActivity::PANEL_KEUANGAN => LogActivity::MODUL_KEUANGAN,
+            LogActivity::PANEL_TAHFIZH  => LogActivity::MODUL_TAHFIZH,
+            default                     => LogActivity::MODUL_TAHFIZH + LogActivity::MODUL_KEUANGAN,
+        };
 
-            // Modul keuangan. Kuncinya harus sama persis dengan hasil
-            // Str::kebab(class_basename($model)) di AuditObserver.
-            'pembayaran'     => 'Pembayaran',
-            'tagihan'        => 'Tagihan',
-            'invoice-header' => 'Tagihan (Induk)',
-            'item-tagihan'   => 'Item Tagihan',
-            'pengeluaran'    => 'Pengeluaran',
-            'payroll-header' => 'Penggajian',
-            'mutasi-kas'     => 'Mutasi Kas',
-            'rekening'       => 'Rekening',
-            'rkas-header'    => 'RKAS',
-            'rkas-detail'    => 'Rincian RKAS',
-            'jabatan'        => 'Jabatan',
-            'tunjangan'      => 'Tunjangan',
-            'potongan'       => 'Potongan',
-            'tarif'          => 'Tarif',
-        ];
+        $ada = LogActivity::byPanel($panel)->select('module')->distinct()->pluck('module')->filter();
 
-        // Modul yang benar-benar ada di tabel tapi belum punya label ikut
-        // ditambahkan sendiri, supaya daftar ini tidak pernah lagi tertinggal
-        // dari kenyataan seperti yang terjadi pada modul keuangan.
-        foreach (LogActivity::query()->select('module')->distinct()->pluck('module')->filter() as $modul) {
+        foreach ($ada as $modul) {
             $label[$modul] ??= ucfirst($modul);
         }
 
-        return $label;
+        // Hanya modul yang memang punya log di panel ini.
+        return array_intersect_key($label, array_flip($ada->all()));
     }
 
-    private function getActivityTypes()
+    protected function getActivityTypes()
     {
         return [
             'login'    => 'Login',

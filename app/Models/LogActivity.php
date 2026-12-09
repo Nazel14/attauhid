@@ -8,15 +8,67 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Request;
-use Illuminate\Support\Facades\Storage;
 
 class LogActivity extends Model
 {
     use HasFactory;
 
+    /**
+     * Panel asal sebuah log. Satu tabel untuk dua panel; halaman log
+     * masing-masing panel hanya menampilkan miliknya sendiri.
+     *
+     *  - tahfizh  : aksi dari panel raport (admin, guru, santri)
+     *  - keuangan : aksi dari panel keuangan (/keuangan/...)
+     *  - umum     : login & logout — halaman login dipakai bersama
+     */
+    public const PANEL_TAHFIZH  = 'tahfizh';
+    public const PANEL_KEUANGAN = 'keuangan';
+    public const PANEL_UMUM     = 'umum';
+
+    /**
+     * Label modul. Satu sumber untuk accessor formatted_module dan
+     * daftar filter di LogActivityController.
+     *
+     * Modul keuangan: kuncinya harus sama persis dengan hasil
+     * Str::kebab(class_basename($model)) di AuditObserver.
+     */
+    public const MODUL_TAHFIZH = [
+        'auth'          => 'Autentikasi',
+        'santri'        => 'Santri',
+        'guru'          => 'Guru',
+        'kelas'         => 'Kelas',
+        'presensi'      => 'Presensi',
+        'setoran'       => 'Setoran',
+        'rapot'         => 'Rapot',
+        'sesi-presensi' => 'Sesi Presensi',
+        'monitoring'    => 'Monitoring',
+        'log-activity'  => 'Log Activity',
+    ];
+
+    public const MODUL_KEUANGAN = [
+        'pembayaran'     => 'Pembayaran',
+        'tagihan'        => 'Tagihan',
+        'invoice-header' => 'Tagihan (Induk)',
+        'item-tagihan'   => 'Item Tagihan',
+        'pengeluaran'    => 'Pengeluaran',
+        'payroll-header' => 'Penggajian',
+        'payroll-detail' => 'Rincian Gaji',
+        'mutasi-kas'     => 'Mutasi Kas',
+        'rekening'       => 'Rekening',
+        'rkas-header'    => 'RKAS',
+        'rkas-detail'    => 'Rincian RKAS',
+        'jabatan'        => 'Jabatan',
+        'tunjangan'      => 'Tunjangan',
+        'potongan'       => 'Potongan',
+        'tarif'          => 'Tarif',
+        'pegawai'        => 'Pegawai',
+        'absensi'        => 'Absensi Pegawai',
+    ];
+
     protected $fillable = [
         'user_id',
         'role',
+        'panel',
         'activity_type',
         'module',
         'description',
@@ -34,6 +86,41 @@ class LogActivity extends Model
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
+
+    /**
+     * Panel diisi otomatis saat log dibuat — dari LogActivity::log(),
+     * trait LogsActivity, maupun AuditObserver. Kode pencatat yang sudah
+     * ada tidak perlu diubah sama sekali.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (LogActivity $log) {
+            $log->panel ??= self::tebakPanel($log->module);
+        });
+    }
+
+    /**
+     * Ditentukan dari panel tempat aksi dilakukan, bukan jenis datanya:
+     * data guru yang diedit dari Data Pegawai masuk log keuangan,
+     * yang diedit dari Management Guru masuk log tahfizh.
+     */
+    public static function tebakPanel(?string $module): string
+    {
+        if ($module === 'auth') {
+            return self::PANEL_UMUM;
+        }
+
+        if (Request::is('keuangan', 'keuangan/*')) {
+            return self::PANEL_KEUANGAN;
+        }
+
+        // Di luar request web (artisan, queue): tebak dari nama modul.
+        if (app()->runningInConsole() && array_key_exists((string) $module, self::MODUL_KEUANGAN)) {
+            return self::PANEL_KEUANGAN;
+        }
+
+        return self::PANEL_TAHFIZH;
+    }
 
     /**
      * Relasi ke User
@@ -63,7 +150,7 @@ class LogActivity extends Model
         ?array $newValues = null
     ) {
         $user = Auth::user();
-        
+
         return self::create([
             'user_id' => $user?->id,
             'role' => $user?->role ?? 'guest',
@@ -82,6 +169,20 @@ class LogActivity extends Model
     /* ========================================
      * QUERY SCOPES
      * ======================================== */
+
+    /**
+     * Filter by panel. Panel tahfizh ikut menampilkan log 'umum'
+     * (login/logout), sama seperti sebelum kolom panel ada.
+     * Nilai 'semua' = tanpa filter (khusus super-admin).
+     */
+    public function scopeByPanel($query, string $panel)
+    {
+        return match ($panel) {
+            'semua'              => $query,
+            self::PANEL_TAHFIZH  => $query->whereIn('panel', [self::PANEL_TAHFIZH, self::PANEL_UMUM]),
+            default              => $query->where('panel', $panel),
+        };
+    }
 
     /**
      * Filter by role
@@ -169,19 +270,9 @@ class LogActivity extends Model
      */
     public function getFormattedModuleAttribute(): string
     {
-        return match($this->module) {
-            'auth' => 'Autentikasi',
-            'santri' => 'Santri',
-            'guru' => 'Guru',
-            'kelas' => 'Kelas',
-            'presensi' => 'Presensi',
-            'setoran' => 'Setoran',
-            'rapot' => 'Rapot',
-            'sesi-presensi' => 'Sesi Presensi',
-            'monitoring' => 'Monitoring',
-            'log-activity' => 'Log Activity',
-            default => ucfirst($this->module),
-        };
+        return self::MODUL_TAHFIZH[$this->module]
+            ?? self::MODUL_KEUANGAN[$this->module]
+            ?? ucfirst((string) $this->module);
     }
 
     /**

@@ -45,19 +45,23 @@ const ACTIVITY_COLORS = {
 
 const capitalize = (s) => (s ? String(s).split('-').map((k) => k.charAt(0).toUpperCase() + k.slice(1)).join(' ') : s);
 
-export default function Show({ log, canManage = false }) {
+/**
+ * Dipakai dua panel — panel keuangan merender lewat
+ * Pages/Keuangan/Logs/Show.jsx dengan Layout = KeuanganLayout.
+ */
+export default function Show({ log, canManage = false, routePrefix = 'admin.logs', Layout = AuthenticatedLayout }) {
     const deleteLog = () => {
         if (confirm('Apakah Anda yakin ingin menghapus log activity ini?')) {
-            router.delete(route('admin.logs.destroy', log.id));
+            router.delete(route(`${routePrefix}.destroy`, log.id));
         }
     };
 
     return (
-        <AuthenticatedLayout>
+        <Layout>
             <Head title="Detail Log Activity" />
 
             <div className="max-w-5xl mx-auto">
-                <Link href={route('admin.logs.index')}
+                <Link href={route(`${routePrefix}.index`)}
                     className="mb-4 inline-flex items-center gap-1.5 rounded-xl border border-cream-300 bg-white px-3 py-2 text-xs font-semibold text-stone-600 shadow-sm transition hover:bg-cream-100 active:scale-95 dark:border-coal-600 dark:bg-coal-700 dark:text-stone-300 dark:hover:bg-coal-600">
                     <ArrowLeftIcon className="w-4 h-4" /> Kembali ke Log Activity
                 </Link>
@@ -166,6 +170,6 @@ export default function Show({ log, canManage = false }) {
                     </div>
                 )}
             </div>
-        </AuthenticatedLayout>
+        </Layout>
     );
 }
