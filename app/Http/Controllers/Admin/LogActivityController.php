@@ -104,7 +104,7 @@ class LogActivityController extends Controller
             ->pluck('role')->filter()->values();
 
         $modules       = $this->getModules($panel);
-        $activityTypes = $this->getActivityTypes();
+        $activityTypes = $this->getActivityTypes($panel);
         $stats         = $this->getStatistics($request, $panel);
 
         return Inertia::render("{$this->halaman}/Index", [
@@ -304,9 +304,14 @@ class LogActivityController extends Controller
         return array_intersect_key($label, array_flip($ada->all()));
     }
 
-    protected function getActivityTypes()
+    /**
+     * Tipe aktivitas untuk filter — hanya yang benar-benar ada di log
+     * panel ini. Panel keuangan tidak lagi menawarkan Login/Logout atau
+     * Submit yang tidak pernah terjadi di sana.
+     */
+    protected function getActivityTypes(string $panel)
     {
-        return [
+        $label = [
             'login'    => 'Login',
             'logout'   => 'Logout',
             'create'   => 'Tambah Data',
@@ -319,5 +324,16 @@ class LogActivityController extends Controller
             'approve'  => 'Approve',
             'reject'   => 'Reject',
         ];
+
+        $ada = LogActivity::byPanel($panel)
+            ->select('activity_type')->distinct()
+            ->pluck('activity_type')->filter();
+
+        foreach ($ada as $tipe) {
+            $label[$tipe] ??= ucfirst($tipe);
+        }
+
+        // Urutan tetap mengikuti daftar di atas, bukan urutan database.
+        return array_intersect_key($label, array_flip($ada->all()));
     }
 }
